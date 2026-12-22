@@ -56,8 +56,13 @@ if [ "$PUSH" != "true" ] ; then
   exit 0
 fi
 
+: > "$repo_root/artifacts/chart-refs.txt"
 for chart in "${charts[@]}"; do
   chart_name=$(yq -e .name "$helm_artifacts/$chart/Chart.yaml")
   helm package "$helm_artifacts/$chart" --version "$TAG" -d "$helm_artifacts" >/dev/null 2>&1
-  helm push "$helm_artifacts/$chart_name-"* "oci://$REPO/charts"
+  push_out=$(helm push "$helm_artifacts/$chart_name-"* "oci://$REPO/charts")
+  echo "$push_out"
+  # record digest-pinned refs so the workflow can sign them
+  digest=$(echo "$push_out" | sed -n 's/^Digest: //p')
+  echo "$REPO/charts/$chart_name@$digest" >> "$repo_root/artifacts/chart-refs.txt"
 done

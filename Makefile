@@ -73,7 +73,7 @@ export PUSH ?= false
 images: $(KO)
 	KO_DOCKER_REPO=$(REPO) $(KO) build --push=$(PUSH) \
 		--image-label org.opencontainers.image.source="https://github.com/stackitcloud/gardener-extension-acl" \
-		--sbom none -t $(TAG) --base-import-paths \
+		-t $(TAG) --base-import-paths \
 		--platform linux/amd64,linux/arm64 \
 		./cmd/gardener-extension-acl ./cmd/gardener-extension-admission-acl \
 		| tee images.txt

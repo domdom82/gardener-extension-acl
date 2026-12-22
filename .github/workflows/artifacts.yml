@@ -1,21 +1,26 @@
 name: artifacts
 
+# Publish only from release tags. Never add branches here: this job writes to the
+# production registry namespace.
 on:
   push:
     tags:
     - "v*"
-    branches:
-    - "*"
-    paths-ignore:
-    - "**.md"
+
+concurrency:
+  group: artifacts-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   artifacts:
     runs-on: ubuntu-latest
+    # Requires reviewers + tag deployment rule configured on the "release" environment.
+    environment: release
 
     permissions:
       contents: read
       packages: write
+      id-token: write # keyless cosign signing
 
     steps:
     - uses: actions/checkout@v7
@@ -26,7 +31,21 @@ jobs:
         registry: ghcr.io
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
+    # Defense in depth against re-pushed tags; the org tag ruleset is the real protection.
+    - name: Refuse to overwrite an already published release
+      run: |
+        for img in gardener-extension-acl gardener-extension-admission-acl; do
+          if docker buildx imagetools inspect "ghcr.io/stackitcloud/$img:${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            echo "::error::ghcr.io/stackitcloud/$img:${GITHUB_REF_NAME} already exists, refusing to overwrite"
+            exit 1
+          fi
+        done
     - uses: actions/setup-go@v7
       with:
         go-version: 1.27.5
+    - uses: sigstore/cosign-installer@v3
     - run: make artifacts PUSH=true
+    - name: Sign images and charts
+      run: |
+        # images.txt: ko output (<repo>:<tag>@sha256:...), chart-refs.txt: <oci ref>@sha256:...
+        cat images.txt artifacts/chart-refs.txt | xargs -r -n1 cosign sign --yes
